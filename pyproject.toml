@@ -1,0 +1,9 @@
+[project]
+name = "workspace-navigator"
+version = "1.0.0"
+description = "Zero-dependency Python + vanilla JS desktop organizer, workspace dashboard, and redundant-file auditor for Windows"
+requires-python = ">=3.8"
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+python_files = ["test_*.py"]

@@ -44,3 +44,9 @@ Or use the PowerShell wrappers:
 .\migrate_desktop.ps1 -Execute  # Move & deduplicate
 .\rollback_desktop.ps1          # Restore moved items from migration_manifest.json
 ```
+
+---
+
+## License
+
+MIT License — see [LICENSE](LICENSE) for details.
