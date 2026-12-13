@@ -123,6 +123,16 @@ export const api = {
       body: JSON.stringify({ query }),
     }),
 
+  getIndexStats: () =>
+    requestJson('/api/index-stats'),
+
+  submitClassificationFeedback: (name, category) =>
+    requestJson('/api/classification-feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, category }),
+    }),
+
   shutdownServer: () =>
     requestJson('/api/shutdown', { method: 'POST' }),
 };

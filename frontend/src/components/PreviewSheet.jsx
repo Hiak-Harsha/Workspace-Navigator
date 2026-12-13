@@ -5,16 +5,30 @@ import { formatBytes, toWebRepoUrl } from '../lib/utils';
 import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 
+const CATEGORY_OPTIONS = [
+  { key: '01_Hackathons_SIH', label: 'Hackathons & SIH' },
+  { key: '02_AI_MachineLearning', label: 'AI & Machine Learning' },
+  { key: '03_Development_Projects', label: 'Development Projects' },
+  { key: '04_Academics_Study', label: 'Academics & Study' },
+  { key: '05_Networking_Labs', label: 'Networking Labs' },
+  { key: '06_Career_Personal', label: 'Career & Personal' },
+  { key: '00_Archives_Storage', label: 'Archives & Storage' },
+];
+
 export function PreviewSheet({ targetPath, onClose, onNavigate, onOpenAction }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [feedbackCat, setFeedbackCat] = useState('03_Development_Projects');
+  const [feedbackMsg, setFeedbackMsg] = useState('');
+  const [feedbackBusy, setFeedbackBusy] = useState(false);
 
   useEffect(() => {
     if (!targetPath) return;
     let active = true;
     setLoading(true);
     setError('');
+    setFeedbackMsg('');
     api
       .getPreview(targetPath)
       .then((res) => {
@@ -93,6 +107,47 @@ export function PreviewSheet({ targetPath, onClose, onNavigate, onOpenAction }) 
               </pre>
             </div>
           )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--input-bg)] px-3.5 py-2.5">
+            <span className="text-[11px] font-medium text-[var(--ink-secondary)]">
+              Teach Auto-Organizer category for <strong className="font-mono text-[var(--ink)]">{data.name}</strong>
+            </span>
+            <div className="flex items-center gap-2">
+              <select
+                value={feedbackCat}
+                onChange={(e) => setFeedbackCat(e.target.value)}
+                className="min-h-[32px] rounded-md border bg-[var(--surface)] px-2 text-[11px] text-[var(--ink)] outline-none focus:border-[var(--accent-bright)]"
+              >
+                {CATEGORY_OPTIONS.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={feedbackBusy}
+                onClick={async () => {
+                  setFeedbackBusy(true);
+                  setFeedbackMsg('');
+                  try {
+                    await api.submitClassificationFeedback(data.name, feedbackCat);
+                    setFeedbackMsg('Rule saved');
+                  } catch (err) {
+                    setFeedbackMsg(err.message || 'Save failed');
+                  } finally {
+                    setFeedbackBusy(false);
+                  }
+                }}
+              >
+                {feedbackBusy ? 'Saving...' : 'Teach Rule'}
+              </Button>
+              {feedbackMsg && (
+                <span className="text-[11px] font-medium text-[var(--emerald)]">{feedbackMsg}</span>
+              )}
+            </div>
+          </div>
 
           {data.kind === 'directory' ? (
             <>

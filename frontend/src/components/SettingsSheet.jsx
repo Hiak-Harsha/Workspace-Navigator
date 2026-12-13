@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { formatBytes } from '../lib/utils';
 import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 
@@ -9,6 +10,7 @@ export function SettingsSheet({ open, onClose, onSaved, showToast }) {
   const [duplicatePolicy, setDuplicatePolicy] = useState('recycle');
   const [minAgeSeconds, setMinAgeSeconds] = useState(20);
   const [extraRoots, setExtraRoots] = useState([]);
+  const [indexStats, setIndexStats] = useState(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -23,6 +25,10 @@ export function SettingsSheet({ open, onClose, onSaved, showToast }) {
         setExtraRoots(cfg.extra_scan_roots || []);
       })
       .catch((err) => showToast(err.message || 'Failed to load settings', true));
+    api
+      .getIndexStats()
+      .then((st) => setIndexStats(st))
+      .catch(() => setIndexStats(null));
   }, [open]);
 
   const handleSubmit = async (e) => {
@@ -116,6 +122,20 @@ export function SettingsSheet({ open, onClose, onSaved, showToast }) {
             ))}
           </div>
         </div>
+
+        {indexStats && (
+          <div className="rounded-xl border bg-[var(--input-bg)] p-3.5">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              SQLite Incremental Index
+            </div>
+            <div className="grid grid-cols-2 gap-2 font-mono text-[11px] text-[var(--ink-secondary)] sm:grid-cols-4">
+              <div>Hashes: {indexStats.cached_file_hashes ?? 0}</div>
+              <div>Git Repos: {indexStats.cached_git_repos ?? 0}</div>
+              <div>Learned Rules: {indexStats.learned_classification_rules ?? 0}</div>
+              <div>DB: {formatBytes(indexStats.db_size_bytes || 0)}</div>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap justify-end gap-2.5 pt-2">
           <Button variant="secondary" onClick={onClose}>

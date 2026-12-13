@@ -19,8 +19,42 @@
 - **SHA-256 Deduplication & Redundancy Engine:**
   - Checks content hashes and folder manifests before moving items so identical copies are recycled instead of creating `Folder (1)`, `Folder (2)` clutter.
   - Audits existing workspaces for exact duplicate files, numbered collision folders (`identical` / `subset` / `different`), empty directories, 0-byte files, and `~$` / `.tmp` artifacts—while skipping `.git`, `node_modules`, `.venv`, and `__pycache__`.
-- **Nested Git Awareness:** Scans top-level and nested `.git` repositories (up to depth 2) to highlight active branches, uncommitted changes, unpushed commits, and repos missing a remote.
+- **Nested Git Awareness:** Scans top-level and nested `.git` repositories (up to depth 2) with `.git/HEAD` / `.git/index` / `.git/config` `mtime` caching so unchanged repos skip `git` subprocess calls.
+- **Persistent SQLite Incremental Index (`index_store.py`):** Zero-dependency SQLite WAL cache (`navigator_index.db`) storing partial/full SHA-256 hashes keyed by `(size, mtime_ns)`, Git status snapshots, and user classification corrections (`classification_feedback`)—making rescans near-instant across large workspaces.
+- **Confidence-Scored Hybrid Classifier + Feedback Learning:** Combines user correction rules, weighted keyword tokens, depth-1 manifests (`package.json`, `pyproject.toml`, `requirements.txt`), and `README.md` ML hints. Teach custom placements directly from the Preview Drawer.
+- **Scalable Semantic Search:** Pre-ranks all workspace items across `name`, `category`, Git branch/remote, and favorites before Ollama re-ranking (no 90-item catalog limit), with automatic lexical fallback when Ollama is offline.
 - **Safe OS Trash / Recycle Bin:** Moves deleted items to the Windows Recycle Bin (`SHFileOperationW`), macOS Finder Trash, or Linux `gio trash` / `trash-put`, restricted strictly to managed Workspace/Desktop roots.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["React + Vite Dashboard (frontend/dist)"] --> API["HTTP Server (server.py :8585)"]
+    API --> IDX["SQLite Incremental Index (index_store.py)"]
+    API --> CLF["Hybrid Classifier + Feedback (classifier.py)"]
+    API --> RED["SHA-256 Deduplicator (redundancy.py)"]
+    API --> GIT["Git mtime Inspector (git_inspector.py)"]
+    API --> OLL["Lexical + Ollama AI (ollama_ai.py)"]
+    RED --> IDX
+    GIT --> IDX
+    CLF --> IDX
+```
+
+---
+
+## Key HTTP Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/projects` | Indexed Workspace/Desktop/extra-root items, Git attention summary, and stats |
+| `GET` | `/api/preview?path=...` | Directory tree, `README.md` snippet, or file preview |
+| `POST` | `/api/open` | Cross-platform launch in File Manager, VS Code, Terminal, or Default App |
+| `POST` | `/api/classification-feedback` | Save a user category override into SQLite feedback memory |
+| `GET` | `/api/index-stats` | Cached file hashes, Git repo count, learned rules count, and DB size |
+| `GET` | `/api/duplicates` | Run/fetch SHA-256 duplicate, collision folder, and junk audit |
+| `POST` | `/api/ai/smart-sort` & `/api/ai/search` | Local Ollama (`llama3.2`) dynamic sorting and semantic search |
 
 ---
 
@@ -81,6 +115,7 @@ PowerShell helpers (Windows):
 
 ```text
 ├── server.py                      # HTTP API, file launchers, safe OS trash, CLI
+├── index_store.py                 # Persistent SQLite WAL cache (hashes, git, feedback)
 ├── navigator_core.py              # Core workspace orchestration & config facade
 ├── classifier.py                  # Token-safe deterministic file/folder rules
 ├── ollama_ai.py                   # Optional local Ollama (llama3.2) sorting & search
