@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from classifier import IGNORED_FILE_NAMES, NUMBERED_COPY_RE, TEMP_SUFFIXES
 from config_store import QUARANTINE_SUBDIR, get_quarantine_dir
+from index_store import get_cached_file_hash, upsert_file_hash
 
 IGNORED_DIR_NAMES = {
     ".git",
@@ -53,7 +54,13 @@ QUARANTINE_MANIFEST_NAME = "quarantine_manifest.json"
 
 
 def compute_file_sha256(file_path: Path, chunk_size: int = 1024 * 1024) -> str:
-    """Compute SHA-256 digest of a file using buffered reads."""
+    """Compute SHA-256 digest of a file using buffered reads (with SQLite incremental cache)."""
+    st = file_path.stat()
+    key = str(file_path)
+    _, cached_sha = get_cached_file_hash(key, st.st_size, st.st_mtime_ns)
+    if cached_sha:
+        return cached_sha
+
     h = hashlib.sha256()
     with open(file_path, "rb") as f:
         while True:
@@ -61,21 +68,32 @@ def compute_file_sha256(file_path: Path, chunk_size: int = 1024 * 1024) -> str:
             if not chunk:
                 break
             h.update(chunk)
-    return h.hexdigest()
+    digest = h.hexdigest()
+    upsert_file_hash(key, st.st_size, st.st_mtime_ns, full_sha256=digest)
+    return digest
 
 
 def compute_partial_signature(file_path: Path, sample_bytes: int = 65536) -> tuple[int, bytes]:
     """Fast pre-hash signature: file size + head/mid/tail slices before full SHA-256."""
-    size = file_path.stat().st_size
+    st = file_path.stat()
+    size = st.st_size
+    key = str(file_path)
+    cached_sig, _ = get_cached_file_hash(key, size, st.st_mtime_ns)
+    if cached_sig is not None:
+        return size, cached_sig
+
     if size <= sample_bytes * 3:
-        return size, file_path.read_bytes()
-    with open(file_path, "rb") as f:
-        head = f.read(sample_bytes)
-        f.seek(size // 2)
-        mid = f.read(sample_bytes)
-        f.seek(max(0, size - sample_bytes))
-        tail = f.read(sample_bytes)
-    return size, hashlib.sha256(head + mid + tail).digest()
+        sig = file_path.read_bytes()
+    else:
+        with open(file_path, "rb") as f:
+            head = f.read(sample_bytes)
+            f.seek(size // 2)
+            mid = f.read(sample_bytes)
+            f.seek(max(0, size - sample_bytes))
+            tail = f.read(sample_bytes)
+        sig = hashlib.sha256(head + mid + tail).digest()
+    upsert_file_hash(key, size, st.st_mtime_ns, partial_sig=sig)
+    return size, sig
 
 
 def _iter_folder_sizes(folder_path: Path) -> dict[str, int]:

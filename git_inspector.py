@@ -9,6 +9,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from index_store import get_cached_git_summary, upsert_git_summary
+
 SKIP_GIT_WALK_DIRS = {
     ".git",
     "node_modules",
@@ -59,10 +61,27 @@ def find_git_repos(root_dir: Path, max_depth: int = 2) -> list[Path]:
     return repos
 
 
+def _stat_mtime_ns(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
 def get_git_summary(repo_dir: Path) -> dict[str, Any]:
-    """Return lightweight git status (branch, remote, remote_url, dirty, unpushed) fast and safely."""
+    """Return lightweight git status (branch, remote, remote_url, dirty, unpushed) with mtime caching."""
+    git_dir = repo_dir / ".git"
+    head_mtime = _stat_mtime_ns(git_dir / "HEAD") if git_dir.is_dir() else 0
+    index_mtime = _stat_mtime_ns(git_dir / "index") if git_dir.is_dir() else 0
+    cfg_mtime = _stat_mtime_ns(git_dir / "config") if git_dir.is_dir() else 0
+    repo_key = str(repo_dir)
+    if git_dir.is_dir() and (head_mtime or index_mtime or cfg_mtime):
+        cached = get_cached_git_summary(repo_key, head_mtime, index_mtime, cfg_mtime)
+        if cached is not None:
+            return cached
+
     info: dict[str, Any] = {
-        "path": str(repo_dir),
+        "path": repo_key,
         "name": repo_dir.name,
         "branch": None,
         "has_remote": False,
@@ -70,7 +89,6 @@ def get_git_summary(repo_dir: Path) -> dict[str, Any]:
         "dirty_count": 0,
         "unpushed_count": 0,
     }
-    git_dir = repo_dir / ".git"
     if git_dir.is_dir():
         try:
             head_text = (git_dir / "HEAD").read_text(encoding="utf-8", errors="ignore").strip()
@@ -119,6 +137,8 @@ def get_git_summary(repo_dir: Path) -> dict[str, Any]:
                 info["unpushed_count"] = sum(1 for ln in unp.stdout.splitlines() if ln.strip())
         except Exception:
             pass
+    if git_dir.is_dir() and (head_mtime or index_mtime or cfg_mtime):
+        upsert_git_summary(repo_key, head_mtime, index_mtime, cfg_mtime, info)
     return info
 
 

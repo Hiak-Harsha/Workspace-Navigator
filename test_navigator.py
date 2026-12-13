@@ -360,6 +360,69 @@ class TestNavigatorUniversal(unittest.TestCase):
                 self.assertEqual(popen_mock.call_args[0][0], ["gnome-terminal"])
                 self.assertEqual(popen_mock.call_args[1].get("cwd"), str(folder.resolve()))
 
+    def test_sqlite_hash_cache_git_mtime_and_feedback_learning(self):
+        import classifier as clf
+        import git_inspector as gi
+        import index_store as idx
+        import ollama_ai as oai
+        import redundancy as red
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            old_db = idx.get_db_path()
+            idx.set_db_path(tmp_path / "test_index.db")
+            try:
+                # 1. File hash caching + stats
+                sample = tmp_path / "data.bin"
+                sample.write_bytes(b"abc123" * 20)
+                h1 = red.compute_file_sha256(sample)
+                h2 = red.compute_file_sha256(sample)
+                self.assertEqual(h1, h2)
+                stats = idx.get_index_stats()
+                self.assertGreaterEqual(stats["cached_file_hashes"], 1)
+
+                # 2. Git mtime short-circuit avoids redundant subprocess calls
+                repo = tmp_path / "repo"
+                (repo / ".git").mkdir(parents=True)
+                (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+                (repo / ".git" / "config").write_text('[remote "origin"]\nurl = https://example.com/r.git\n', encoding="utf-8")
+                with mock.patch.object(gi.subprocess, "run") as run_mock:
+                    run_mock.return_value = mock.Mock(returncode=0, stdout="")
+                    s1 = gi.get_git_summary(repo)
+                    self.assertGreaterEqual(run_mock.call_count, 1)
+                    run_mock.reset_mock()
+                    s2 = gi.get_git_summary(repo)
+                    self.assertEqual(run_mock.call_count, 0)
+                    self.assertEqual(s1["branch"], s2["branch"])
+
+                # 3. Confidence-scored classification + user correction memory
+                ws = tmp_path / "Workspace"
+                dt = tmp_path / "Desktop"
+                dt.mkdir()
+                core.ensure_workspace_structure(ws)
+                proj = dt / "neural_experiment_alpha"
+                proj.mkdir()
+                (proj / "README.md").write_text("Built with pytorch and transformers.", encoding="utf-8")
+                dest, conf, _ = clf.classify_with_confidence(proj, ws, use_feedback=False)
+                self.assertEqual(dest.parent.name, "02_AI_MachineLearning")
+                self.assertGreaterEqual(conf, 0.7)
+
+                idx.record_classification_feedback("neural_experiment_alpha", clf.tokenize_name("neural_experiment_alpha"), "01_Hackathons_SIH")
+                dest2, conf2, reason2 = clf.classify_with_confidence(proj, ws, use_feedback=True)
+                self.assertEqual(dest2.parent.name, "01_Hackathons_SIH")
+                self.assertGreaterEqual(conf2, 0.95)
+                self.assertIn("learned_feedback", reason2)
+
+                # 4. Semantic search scales past 90 items and falls back cleanly when Ollama is offline
+                catalog = [{"name": f"generic_item_{i}", "category": "Development"} for i in range(180)]
+                catalog[150] = {"name": "quantum_federated_trainer", "category": "AI & ML"}
+                with mock.patch.object(oai, "_ollama_generate_json", side_effect=RuntimeError("offline")):
+                    matches = oai.semantic_search_with_ollama("quantum federated", catalog, limit=3)
+                self.assertEqual(len(matches), 1)
+                self.assertEqual(matches[0]["item"]["name"], "quantum_federated_trainer")
+            finally:
+                idx.set_db_path(old_db)
+
 
 if __name__ == "__main__":
     unittest.main()

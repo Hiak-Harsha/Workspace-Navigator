@@ -169,6 +169,31 @@ def suggest_dynamic_sort(
     return suggestions
 
 
+def _lexical_score_item(query_lower: str, query_tokens: set[str], item: dict[str, Any]) -> float:
+    """Fast multi-field lexical pre-scorer so semantic search scales past 90 items cleanly."""
+    name = str(item.get("name", ""))
+    name_l = name.lower()
+    cat_l = str(item.get("category", "")).lower()
+    git = item.get("git_info") or {}
+    branch_l = str(git.get("branch") or "").lower()
+    remote_l = str(git.get("remote_url") or "").lower()
+    haystack = f"{name_l} {cat_l} {branch_l} {remote_l}"
+
+    score = 0.0
+    if query_lower in name_l:
+        score += 5.0
+    if query_lower in haystack:
+        score += 2.0
+    for tok in query_tokens:
+        if tok in name_l:
+            score += 2.5
+        elif tok in haystack:
+            score += 1.0
+    if item.get("is_favorite"):
+        score += 0.25
+    return score
+
+
 def semantic_search_with_ollama(
     query: str,
     items: list[dict[str, Any]],
@@ -177,33 +202,62 @@ def semantic_search_with_ollama(
     limit: int = 8,
     timeout: float = 12.0,
 ) -> list[dict[str, Any]]:
-    """Use local Ollama to rank workspace projects/folders for a natural-language navigation query."""
+    """Use lexical pre-ranking + local Ollama to rank workspace projects across any workspace size."""
     if not query.strip() or not items:
         return []
 
-    compact = items[:90]
+    query_l = query.strip().lower()
+    query_tokens = {t for t in query_l.replace("-", " ").replace("_", " ").split() if len(t) >= 2}
+    scored = sorted(
+        ((_lexical_score_item(query_l, query_tokens, it), idx, it) for idx, it in enumerate(items)),
+        key=lambda row: (-row[0], row[1]),
+    )
+    # Include top lexical hits plus a slice of remaining items if lexical matches are sparse
+    top_candidates = [it for s, _, it in scored if s > 0][:60]
+    if len(top_candidates) < 40:
+        seen_ids = {id(x) for x in top_candidates}
+        for _, _, it in scored:
+            if id(it) not in seen_ids:
+                top_candidates.append(it)
+                seen_ids.add(id(it))
+            if len(top_candidates) >= 60:
+                break
+
     catalog = "\n".join(
-        f"{i}. {it.get('name')} [{it.get('category')}]" for i, it in enumerate(compact)
+        f"{i}. {it.get('name')} [{it.get('category')}]" for i, it in enumerate(top_candidates)
     )
     prompt = (
         f'User wants to navigate to: "{query.strip()}"\n'
         f"Pick up to {limit} best matching items from this workspace catalog:\n{catalog}\n\n"
         'Respond ONLY with JSON: {"matches": [{"index": 0, "reason": "<short reason>"}]}'
     )
-    parsed = _ollama_generate_json(prompt, ollama_url=ollama_url, model=model, timeout=timeout)
+    try:
+        parsed = _ollama_generate_json(prompt, ollama_url=ollama_url, model=model, timeout=timeout)
+    except Exception:
+        parsed = {}
+
     results: list[dict[str, Any]] = []
     seen: set[int] = set()
     for m in parsed.get("matches", []):
         try:
             i = int(m.get("index", -1))
-            if 0 <= i < len(compact) and i not in seen:
+            if 0 <= i < len(top_candidates) and i not in seen:
                 seen.add(i)
                 results.append(
                     {
-                        "item": compact[i],
+                        "item": top_candidates[i],
                         "reason": str(m.get("reason", "")).strip() or "Semantic match",
                     }
                 )
         except (TypeError, ValueError):
             continue
+
+    # Graceful lexical fallback if Ollama returned nothing or is offline
+    if not results:
+        for s, _, it in scored:
+            if s <= 0:
+                break
+            results.append({"item": it, "reason": "Lexical match"})
+            if len(results) >= limit:
+                break
     return results[:limit]

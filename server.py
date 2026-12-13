@@ -39,7 +39,8 @@ if sys.stderr is None:
 if str(NAVIGATOR_DIR) not in sys.path:
     sys.path.insert(0, str(NAVIGATOR_DIR))
 
-from classifier import CODE_MARKERS, IGNORED_FILE_NAMES, TEMP_SUFFIXES
+from classifier import CODE_MARKERS, IGNORED_FILE_NAMES, TEMP_SUFFIXES, tokenize_name
+from index_store import get_index_stats, record_classification_feedback
 from navigator_core import (
     CATEGORY_DISPLAY_ORDER,
     DEFAULT_CATEGORIES,
@@ -773,6 +774,10 @@ class NavigatorHandler(SimpleHTTPRequestHandler):
             self.wfile.write(FAVICON_SVG)
             return
 
+        if parsed.path == "/api/index-stats":
+            self._send_json(200, {"success": True, **get_index_stats()})
+            return
+
         if parsed.path == "/api/projects":
             try:
                 force_refresh = query.get("refresh", ["0"])[0] == "1"
@@ -1104,6 +1109,16 @@ class NavigatorHandler(SimpleHTTPRequestHandler):
                     Path(RUNTIME_CFG["workspace_dir"]), RUNTIME_CFG.get("categories")
                 )
             self._send_json(200, {"success": True, "created": created})
+            return
+
+        if parsed.path == "/api/classification-feedback":
+            item_name = str(payload.get("name") or "").strip()
+            category = str(payload.get("category") or "").strip()
+            if not item_name or not category:
+                self._send_json(400, {"success": False, "error": "name and category are required"})
+                return
+            record_classification_feedback(item_name, tokenize_name(item_name), category, source="user")
+            self._send_json(200, {"success": True, "name": item_name, "category": category})
             return
 
         if parsed.path == "/api/toggle-favorite":

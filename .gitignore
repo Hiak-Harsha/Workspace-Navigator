@@ -6,6 +6,8 @@ organizer_config.json
 favorites.json
 migration_manifest.json
 PROGRESS.md
+navigator_index.db
+navigator_index.db-*
 .venv/
 venv/
 .pytest_cache/
