@@ -723,11 +723,19 @@ def open_in_terminal(target_path: str) -> tuple[bool, str]:
     return False, "No supported terminal emulator found on this OS"
 
 
+def _resolve_frontend_dist_dir() -> Path:
+    local_dist = NAVIGATOR_DIR / "frontend" / "dist"
+    if (local_dist / "index.html").is_file():
+        return local_dist
+    pkg_dist = Path(sys.prefix) / "share" / "workspace-navigator" / "frontend" / "dist"
+    if (pkg_dist / "index.html").is_file():
+        return pkg_dist
+    return NAVIGATOR_DIR
+
+
 class NavigatorHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        dist_dir = NAVIGATOR_DIR / "frontend" / "dist"
-        serve_dir = dist_dir if (dist_dir / "index.html").is_file() else NAVIGATOR_DIR
-        super().__init__(*args, directory=str(serve_dir), **kwargs)
+        super().__init__(*args, directory=str(_resolve_frontend_dist_dir()), **kwargs)
 
     def log_message(self, format: str, *args: Any) -> None:
         try:

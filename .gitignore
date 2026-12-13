@@ -11,4 +11,7 @@ navigator_index.db-*
 .venv/
 venv/
 .pytest_cache/
+build/
+dist/
+*.egg-info/
 frontend/node_modules/

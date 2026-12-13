@@ -58,6 +58,10 @@ py-modules = [
   "server",
 ]
 
+[tool.setuptools.data-files]
+"share/workspace-navigator/frontend/dist" = ["frontend/dist/index.html"]
+"share/workspace-navigator/frontend/dist/assets" = ["frontend/dist/assets/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["."]
 python_files = ["test_*.py"]
