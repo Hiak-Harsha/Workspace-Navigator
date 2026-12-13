@@ -1,0 +1,11 @@
+{
+  "enabled": false,
+  "port": 8585,
+  "workspace_dir": "~/Workspace",
+  "desktop_dir": "~/Desktop",
+  "duplicate_policy": "recycle",
+  "min_age_seconds": 20,
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_model": "llama3.2:latest",
+  "extra_scan_roots": []
+}

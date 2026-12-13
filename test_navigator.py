@@ -324,6 +324,42 @@ class TestNavigatorUniversal(unittest.TestCase):
                 self.assertTrue(kwargs["creationflags"] & 0x00000010)  # CREATE_NEW_CONSOLE
                 self.assertFalse(kwargs["creationflags"] & 0x00000008)  # not DETACHED_PROCESS
 
+    def test_cross_platform_launchers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "project"
+            folder.mkdir()
+            file_path = folder / "notes.md"
+            file_path.write_text("# hi\n", encoding="utf-8")
+
+            with mock.patch.object(
+                srv.sys, "platform", "darwin"
+            ), mock.patch.object(srv.subprocess, "Popen") as popen_mock:
+                ok, msg = srv.open_in_explorer(str(file_path))
+                self.assertTrue(ok)
+                self.assertEqual(msg, "Opened in Finder")
+                self.assertEqual(popen_mock.call_args[0][0], ["open", "-R", str(file_path.resolve())])
+
+                ok, msg = srv.open_in_terminal(str(file_path))
+                self.assertTrue(ok)
+                self.assertEqual(msg, "Opened in Terminal")
+                self.assertEqual(popen_mock.call_args[0][0], ["open", "-a", "Terminal", str(folder.resolve())])
+
+            with mock.patch.object(
+                srv.sys, "platform", "linux"
+            ), mock.patch.object(
+                srv.shutil, "which", side_effect=lambda cmd: f"/usr/bin/{cmd}" if cmd in {"xdg-open", "gnome-terminal"} else None
+            ), mock.patch.object(srv.subprocess, "Popen") as popen_mock:
+                ok, msg = srv.open_in_explorer(str(file_path))
+                self.assertTrue(ok)
+                self.assertEqual(msg, "Opened in File Manager")
+                self.assertEqual(popen_mock.call_args[0][0], ["xdg-open", str(folder.resolve())])
+
+                ok, msg = srv.open_in_terminal(str(file_path))
+                self.assertTrue(ok)
+                self.assertEqual(msg, "Opened in gnome-terminal")
+                self.assertEqual(popen_mock.call_args[0][0], ["gnome-terminal"])
+                self.assertEqual(popen_mock.call_args[1].get("cwd"), str(folder.resolve()))
+
 
 if __name__ == "__main__":
     unittest.main()

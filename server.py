@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import ctypes
-from ctypes import wintypes
 import json
 import os
 import shutil
@@ -164,9 +163,10 @@ def is_within_preview_roots(target_path: Path) -> bool:
 
 
 def send_to_recycle_bin(path_str: str) -> bool:
-    """Safely move a file or folder to the Windows Recycle Bin (with fallback)."""
+    """Safely move a file or folder to the OS Trash / Recycle Bin (with fallback)."""
     target = normalize_path(path_str)
     if os.name == "nt":
+        from ctypes import wintypes
 
         class SHFILEOPSTRUCTW(ctypes.Structure):
             _fields_ = [
@@ -198,6 +198,21 @@ def send_to_recycle_bin(path_str: str) -> bool:
         res = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(file_op))
         if res == 0 and not file_op.fAnyOperationsAborted:
             return True
+    elif sys.platform == "darwin":
+        escaped = target.replace("\\", "\\\\").replace('"', '\\"')
+        res = subprocess.run(
+            ["osascript", "-e", f'tell application "Finder" to delete POSIX file "{escaped}"'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if res.returncode == 0:
+            return True
+    else:
+        for trash_cmd in (["gio", "trash", target], ["trash-put", target]):
+            if shutil.which(trash_cmd[0]):
+                res = subprocess.run(trash_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if res.returncode == 0:
+                    return True
 
     if os.path.isdir(target):
         shutil.rmtree(target)
@@ -634,19 +649,27 @@ def _allow_foreground_window() -> None:
 
 
 def open_in_explorer(target_path: str) -> tuple[bool, str]:
-    """Deterministically open the exact folder or highlight the exact file in Windows Explorer."""
+    """Deterministically open the exact folder or highlight the exact file in the OS file manager."""
     p = Path(target_path).resolve()
-    if os.name != "nt":
-        return False, "Explorer is only available on Windows"
-    _allow_foreground_window()
-    si = _visible_startupinfo()
-    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-    if p.is_dir():
-        subprocess.Popen(["explorer.exe", str(p)], startupinfo=si, creationflags=flags)
-    else:
-        # Pass unquoted /select, with quoted path so paths containing spaces select properly
-        subprocess.Popen(f'explorer.exe /select,"{str(p)}"', startupinfo=si, creationflags=flags)
-    return True, "Opened in File Explorer"
+    if os.name == "nt" and sys.platform == "win32":
+        _allow_foreground_window()
+        si = _visible_startupinfo()
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+        if p.is_dir():
+            subprocess.Popen(["explorer.exe", str(p)], startupinfo=si, creationflags=flags)
+        else:
+            # Pass unquoted /select, with quoted path so paths containing spaces select properly
+            subprocess.Popen(f'explorer.exe /select,"{str(p)}"', startupinfo=si, creationflags=flags)
+        return True, "Opened in File Explorer"
+    if sys.platform == "darwin":
+        cmd = ["open", "-R", str(p)] if p.is_file() else ["open", str(p)]
+        subprocess.Popen(cmd)
+        return True, "Opened in Finder"
+    if shutil.which("xdg-open"):
+        target_dir = str(p if p.is_dir() else p.parent)
+        subprocess.Popen(["xdg-open", target_dir])
+        return True, "Opened in File Manager"
+    return False, "No supported file manager found on this OS"
 
 
 def open_in_vscode(target_path: str) -> tuple[bool, str]:
@@ -682,14 +705,21 @@ def open_in_vscode(target_path: str) -> tuple[bool, str]:
 def open_in_terminal(target_path: str) -> tuple[bool, str]:
     p = Path(target_path).resolve()
     target_dir = str(p if p.is_dir() else p.parent)
-    if os.name == "nt":
+    if os.name == "nt" and sys.platform == "win32":
         # CREATE_NEW_CONSOLE (0x00000010) allocates a visible window; DETACHED_PROCESS hides it.
         flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
         escaped_dir = target_dir.replace("'", "''")
         cmd = ["powershell.exe", "-NoExit", "-Command", f"Set-Location -LiteralPath '{escaped_dir}'"]
         subprocess.Popen(cmd, cwd=target_dir, startupinfo=_visible_startupinfo(), creationflags=flags)
         return True, "Opened in PowerShell Terminal"
-    return False, "Terminal launcher requires Windows PowerShell"
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-a", "Terminal", target_dir])
+        return True, "Opened in Terminal"
+    for term in ("x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "alacritty", "kitty", "wezterm"):
+        if shutil.which(term):
+            subprocess.Popen([term], cwd=target_dir)
+            return True, f"Opened in {term}"
+    return False, "No supported terminal emulator found on this OS"
 
 
 class NavigatorHandler(SimpleHTTPRequestHandler):
