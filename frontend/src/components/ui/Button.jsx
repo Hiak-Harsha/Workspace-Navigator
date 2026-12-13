@@ -27,12 +27,14 @@ export function Button({
   variant = 'secondary',
   size = 'md',
   type = 'button',
+  onClick,
   children,
   ...props
 }) {
   return (
     <button
       type={type}
+      onClick={onClick}
       className={cn(
         'inline-flex items-center justify-center gap-2 rounded-lg border font-semibold transition-all duration-150 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-bright)] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap',
         VARIANTS[variant] || VARIANTS.secondary,
