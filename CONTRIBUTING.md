@@ -1,43 +1,25 @@
-# Contributing to Workspace Navigator
+# Contributing to Workspace-Navigator
 
-Thank you for your interest in improving **Workspace Navigator**! Every contribution—from bug reports and docs to cross-platform polish and UI features—is welcome.
+Thank you for contributing! This repository follows standard open-source organization governance. Direct pushes to `main`, unreviewed merges, and failing CI checks are blocked by branch protection.
 
-## Local Development Setup
+## 1. Workflow: Issue -> Fork -> Branch -> PR
+1. Pick an open issue (or open one using `.github/ISSUE_TEMPLATE/bug_report.yml`) before starting major changes.
+2. Fork the repository, clone it, and create a topic branch from `main`:
+   - `feat/<name>`, `fix/<name>`, `docs/<name>`, `refactor/<name>`, `test/<name>`, `chore/<name>`
+3. Follow [Conventional Commits](https://www.conventionalcommits.org/) (e.g., `feat: add validation`, `fix: handle empty input`).
 
-### 1. Backend (Python 3.8+, Zero Third-Party Runtime Dependencies)
-```powershell
-git clone https://github.com/Hiak-Harsha/Workspace-Navigator.git
-cd Workspace-Navigator
-python -m unittest discover -p "test_*.py" -v
-```
-Or with `pytest` installed:
-```powershell
-python -m pytest test_navigator.py -v
-```
+## 2. Pull Request Requirements
+- Open a Pull Request against `Hiak-Harsha/Workspace-Navigator:main` using `.github/PULL_REQUEST_TEMPLATE.md`.
+- Reference the linked issue (`Fixes #<number>`).
+- Run all project tests and linters locally before marking the PR ready for review.
+- Never commit `.env`, tokens, or credentials.
 
-Start the local server:
-```powershell
-python server.py
-```
-The dashboard is served at `http://127.0.0.1:8585`.
+## 3. Review & Merge Gates (Enforced by GitHub)
+- **CI Status Checks:** All required CI checks must pass and the branch must be up to date with `main`.
+- **Code Owner Review:** At least 1 approval from `.github/CODEOWNERS` is required; new commits dismiss stale approvals.
+- **Conversation Resolution:** All review threads must be resolved before merging.
+- **Protected Default Branch:** Direct pushes and force-pushes to `main` are blocked.
 
-### 2. Frontend (React + Vite + Tailwind CSS)
-```powershell
-cd frontend
-npm install
-npm run dev       # Hot-reload dev server
-npm run build     # Rebuilds frontend/dist served by server.py
-```
-
-### 3. Optional Local AI (Ollama)
-If you want to test AI-assisted categorization or semantic search:
-```powershell
-ollama pull llama3.2:latest
-ollama serve
-```
-
-## Guidelines
-- Keep the Python backend **zero-dependency** (stdlib only) so `setup.bat` / `server.py` works out of the box without virtualenvs.
-- Never hardcode personal usernames or OS-specific paths—use `Path.home()`, `os.environ`, or `config_store.py`.
-- Add or update unit/integration tests in `test_navigator.py` for any behavior change.
-- Run `python -m compileall -q .` and `python -m unittest discover -p "test_*.py" -v` before opening a PR.
+## 4. Code of Conduct & Security
+- Follow `CODE_OF_CONDUCT.md` in all interactions.
+- Report security issues privately per `SECURITY.md`.
